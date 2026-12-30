@@ -38,6 +38,9 @@ protected:
     float volume;
     ring_buffer_handle_t play_buffer;
     ring_buffer_handle_t record_buffer;
+    void *mutex;
+    void lock(void);
+    void unlock(void);
     bool recordProcess(uint8_t *data, uint32_t len);
     bool playProcess(uint8_t *data, uint32_t len);
 public:
@@ -65,6 +68,9 @@ public:
     friend bool _audio_task_play_callback(HardwareAudio *audio, uint8_t *data, uint32_t len);
     bool isPlayBusy(void);
     bool isRecordBusy(void);
+    void setVolume(float volume);
+    float getVolume(void);
+    size_t pcmVolume(uint8_t *pcm_data, size_t byte_len);
     uint32_t getDataSize(uint32_t period_ms);
     uint32_t getFrameSize(void);
     uint32_t recordAvailable(void);

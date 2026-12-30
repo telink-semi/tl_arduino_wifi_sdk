@@ -30,14 +30,24 @@ typedef void (*callbackFunc)(void);
 class SoftwareKey {
 private:
     uint32_t timeRef;
+    uint32_t pressTime;
+    uint32_t repeatTime;
+    uint32_t longPressMs;
+    uint32_t longPressRepeatMs;
     callbackFunc onDown;
     callbackFunc onUp;
+    callbackFunc onLongPress;
     uint8_t pin;
     uint8_t value;
+    void *bgHandle;
 public:
     SoftwareKey(uint8_t pin, callbackFunc onDown=0, callbackFunc onUp=0);
     ~SoftwareKey();
     void handleEvent();
+    void start();
+    void stop();
     void setDownCallback(callbackFunc onDown);
     void setUpCallback(callbackFunc onUp);
+    void setLongPressCallback(callbackFunc onLongPress);
+    void setLongPressTime(uint32_t long_press_ms, uint32_t repeat_ms);
 };

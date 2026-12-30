@@ -112,6 +112,7 @@ void audio_stop_callback(void *ctx) {
  */
 HardwareAudio::HardwareAudio() : sample_number(SAMPLE_NUMBER_DEFAULT), sample_rate(SAMPLE_RATE_DEFUALT), volume(VOLUE_DEFAULT),
                                  play_buffer(NULL), record_buffer(NULL), audio_ctx(NULL){
+    mutex = port_create_mutex();
     audio_ctx = port_audio_create_context(this);
 
 }
@@ -124,6 +125,25 @@ HardwareAudio::~HardwareAudio() {
         stop();
     }
     port_audio_destroy_context(audio_ctx);
+    if(mutex) {
+        port_destroy_mutex(mutex);
+        mutex = NULL;
+    }
+}
+
+/**
+ * @brief      Takes the audio mutex, the buffers and the audio state are shared between
+ *             the sketch threads (loop / background) and the audio play/record tasks.
+ */
+void HardwareAudio::lock(void) {
+    port_lock_mutex(mutex);
+}
+
+/**
+ * @brief      Releases the audio mutex.
+ */
+void HardwareAudio::unlock(void) {
+    port_unlock_mutex(mutex);
 }
 
 /**
@@ -197,17 +217,24 @@ bool HardwareAudio::opened(void) {
  */
 bool HardwareAudio::stop(void) {
     bool ret = false;
+    ring_buffer_handle_t play = NULL;
+    ring_buffer_handle_t record = NULL;
     do {
         if(!opened()) break; // Check if the audio hardware is open
         if(!port_audio_stop(audio_ctx)) break; // Stop the audio playback and recording
-        if(play_buffer) {
-            ring_buffer_destroy(play_buffer); // Destroy the play buffer if it exists
-            play_buffer = NULL;
-        }
-        if(record_buffer) {
-            ring_buffer_destroy(record_buffer); // Destroy the record buffer if it exists
-            record_buffer = NULL;
-        }
+
+        /* The audio tasks are gone, detach the buffers under the mutex so a caller
+         * that is already waiting for the lock sees them as NULL instead of using
+         * them while they are being freed. */
+        lock();
+        play = play_buffer;
+        record = record_buffer;
+        play_buffer = NULL;
+        record_buffer = NULL;
+        unlock();
+
+        if(play) ring_buffer_destroy(play); // Destroy the play buffer if it exists
+        if(record) ring_buffer_destroy(record); // Destroy the record buffer if it exists
         ret = true; // Set return value to true indicating success
     } while(0);
    return ret; 
@@ -221,10 +248,12 @@ bool HardwareAudio::stop(void) {
  */
 uint32_t HardwareAudio::playAsync(void *data, uint32_t len) {
     if(!opened()) return 0;
-    if(ring_buffer_get_free_size(play_buffer) == 0) {
-        return 0;
+    uint32_t ret = 0;
+    lock();
+    if(play_buffer && (ring_buffer_get_free_size(play_buffer) != 0)) {
+        ret = ring_buffer_push(play_buffer, (uint8_t *)data, len);
     }
-    uint16_t ret = ring_buffer_push(play_buffer, (uint8_t *)data, len);
+    unlock();
     return ret;
 } 
 
@@ -266,7 +295,11 @@ void HardwareAudio::flush(void) {
     while(port_audio_play_busy(audio_ctx)) {
         yield();
     }
-    ring_buffer_pop(play_buffer, ring_buffer_available(play_buffer));
+    lock();
+    if(play_buffer) {
+        ring_buffer_pop(play_buffer, ring_buffer_available(play_buffer));
+    }
+    unlock();
 }
 
 /**
@@ -276,8 +309,14 @@ void HardwareAudio::flush(void) {
  */
 bool HardwareAudio::startRecord(uint32_t len) {
     if(!opened()) return false;
-    ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
-    return port_audio_start_record(audio_ctx, len);
+    bool ret = false;
+    lock();
+    if(record_buffer) {
+        ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
+        ret = port_audio_start_record(audio_ctx, len);
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -304,7 +343,13 @@ uint32_t HardwareAudio::getFrameSize(void) {
  */
 uint32_t HardwareAudio::recordAvailable(void) {
     if(!opened()) return 0;
-    return ring_buffer_available(record_buffer);
+    uint32_t ret = 0;
+    lock();
+    if(record_buffer) {
+        ret = ring_buffer_available(record_buffer);
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -313,7 +358,11 @@ uint32_t HardwareAudio::recordAvailable(void) {
  */
 bool HardwareAudio::clearRecord(void) {
     if(!opened()) return false;
-    ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
+    lock();
+    if(record_buffer) {
+        ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
+    }
+    unlock();
     return true;
 }
 
@@ -323,7 +372,13 @@ bool HardwareAudio::clearRecord(void) {
 */
 uint32_t HardwareAudio::playFreeSize(void) {
     if(!opened()) return 0;
-    return ring_buffer_get_free_size(play_buffer);
+    uint32_t ret = 0;
+    lock();
+    if(play_buffer) {
+        ret = ring_buffer_get_free_size(play_buffer);
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -331,8 +386,15 @@ uint32_t HardwareAudio::playFreeSize(void) {
 * @return     True if the recording is successfully stopped, false otherwise.
 */
 bool HardwareAudio::stopRecord(void) {
-    ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
-    return port_audio_stop_record(audio_ctx);
+    if(!opened()) return false;
+    bool ret = false;
+    lock();
+    if(record_buffer) {
+        ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
+        ret = port_audio_stop_record(audio_ctx);
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -342,8 +404,14 @@ bool HardwareAudio::stopRecord(void) {
  */
 bool HardwareAudio::startPlay(uint32_t len) {
     if(!opened()) return false;
-    ring_buffer_pop(play_buffer, ring_buffer_available(play_buffer));
-    return port_audio_start_play(audio_ctx, len);
+    bool ret = false;
+    lock();
+    if(play_buffer) {
+        ring_buffer_pop(play_buffer, ring_buffer_available(play_buffer));
+        ret = port_audio_start_play(audio_ctx, len);
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -351,8 +419,15 @@ bool HardwareAudio::startPlay(uint32_t len) {
  * @return     True if the playback is successfully stopped, false otherwise.
  */
 bool HardwareAudio::stopPlay(void) {
-    ring_buffer_pop(play_buffer, ring_buffer_available(play_buffer));
-    return port_audio_stop_play(audio_ctx);
+    if(!opened()) return false;
+    bool ret = false;
+    lock();
+    if(play_buffer) {
+        ring_buffer_pop(play_buffer, ring_buffer_available(play_buffer));
+        ret = port_audio_stop_play(audio_ctx);
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -391,9 +466,14 @@ uint32_t HardwareAudio::record(void *data, uint32_t len, uint32_t timeout_ms) {
  */
 bool HardwareAudio::recordProcess(uint8_t *data, uint32_t len) {
     if(!opened()) return false;
-    if(ring_buffer_get_free_size(record_buffer) < len) return false;
-    ring_buffer_push(record_buffer, data, len);
-    return true;
+    lock();
+    bool ret = false;
+    if(record_buffer && (ring_buffer_get_free_size(record_buffer) >= len)) {
+        ring_buffer_push(record_buffer, data, len);
+        ret = true;
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -404,10 +484,15 @@ bool HardwareAudio::recordProcess(uint8_t *data, uint32_t len) {
  */
 bool HardwareAudio::playProcess(uint8_t *data, uint32_t len) {
     if(!opened()) return false;
-    if(ring_buffer_available(play_buffer) < len) return false;
-    ring_buffer_copy(play_buffer, data, len);
-    ring_buffer_pop(play_buffer, len);
-    return true;
+    lock();
+    bool ret = false;
+    if(play_buffer && (ring_buffer_available(play_buffer) >= len)) {
+        ring_buffer_copy(play_buffer, data, len);
+        ring_buffer_pop(play_buffer, len);
+        ret = true;
+    }
+    unlock();
+    return ret;
 }
 
 /**
@@ -418,11 +503,15 @@ bool HardwareAudio::playProcess(uint8_t *data, uint32_t len) {
  */
 uint32_t HardwareAudio::readRecordAsync(void *data, uint32_t len) {
     if(!opened()) return 0;
-    if(ring_buffer_available(record_buffer) == 0) return 0;
-    uint16_t ret = ring_buffer_copy(record_buffer, (uint8_t*)data, len);
-    if(ret != 0) {
-        ring_buffer_pop(record_buffer, ret);
+    lock();
+    uint32_t ret = 0;
+    if(record_buffer && (ring_buffer_available(record_buffer) != 0)) {
+        ret = ring_buffer_copy(record_buffer, (uint8_t*)data, len);
+        if(ret != 0) {
+            ring_buffer_pop(record_buffer, ret);
+        }
     }
+    unlock();
     return ret;
 }
 
@@ -463,7 +552,11 @@ uint32_t HardwareAudio::readRecordSync(void *data, uint32_t len, uint32_t timeou
  */
 void HardwareAudio::clear() {
     if(!opened()) return;
-    ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
+    lock();
+    if(record_buffer) {
+        ring_buffer_pop(record_buffer, ring_buffer_available(record_buffer));
+    }
+    unlock();
 }
 
 /**
@@ -523,6 +616,50 @@ size_t HardwareAudio::monoTodual(uint8_t *pcm_data, size_t byte_len, size_t max_
         pcm_data[i * 4 + 3] = (mono >> 8) & 0xFF;
     }
     return dual_len << 2;
+}
+
+/**
+ * @brief      Sets the software volume used by pcmVolume().
+ * @param[in]  volume - Volume level, 0.0 (mute) to 1.0 (original level).
+ */
+void HardwareAudio::setVolume(float volume) {
+    if(volume < 0.0f) volume = 0.0f;
+    if(volume > 1.0f) volume = 1.0f;
+    this->volume = volume;
+}
+
+/**
+ * @brief      Gets the software volume used by pcmVolume().
+ * @return     Volume level, 0.0 to 1.0.
+ */
+float HardwareAudio::getVolume(void) {
+    if(volume < 0.0f) return 0.0f;
+    if(volume > 1.0f) return 1.0f;
+    return volume;
+}
+
+/**
+ * @brief      Scales 16-bit PCM samples by the software volume, in place.
+ * @param[in,out] pcm_data - Pointer to the mono PCM data buffer.
+ * @param[in]  byte_len - Length of the PCM data in bytes.
+ * @return     Total number of bytes of the scaled PCM data.
+ */
+size_t HardwareAudio::pcmVolume(uint8_t *pcm_data, size_t byte_len) {
+    if(!pcm_data || (byte_len & 0x1)) return 0;
+
+    float vol = getVolume();
+    if(vol >= 1.0f) return byte_len;
+
+    size_t sample_count = byte_len >> 1;
+    for (size_t i = 0; i < sample_count; i++) {
+        int16_t sample = (int16_t)((pcm_data[i * 2 + 1] << 8) | pcm_data[i * 2]);
+        int32_t scaled = (int32_t)(sample * vol);
+        if(scaled > INT16_MAX) scaled = INT16_MAX;
+        else if(scaled < INT16_MIN) scaled = INT16_MIN;
+        pcm_data[i * 2] = scaled & 0xFF;
+        pcm_data[i * 2 + 1] = (scaled >> 8) & 0xFF;
+    }
+    return byte_len;
 }
 
 HardwareAudio Audio;

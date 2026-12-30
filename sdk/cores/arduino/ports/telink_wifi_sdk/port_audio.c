@@ -24,12 +24,12 @@
 #include "port_config.h"
 #if BASED_ON_TELINK_WIFI_SDK
 
+#include <math.h>
 #include "port_interface.h"
 #include "sdk_common.h"
 #include "pins_arduino.h"
 #include "tlsr_i2s.h"
 #include "tlsr_audio.h"
-#include "core.h"
 
 #define DEFAULT_WORLD_LENGTH    TLSR_I2S_WL_16
 
@@ -635,12 +635,104 @@ uint32_t port_audio_get_frame_size(void *ctx) {
     return audio_handle->block_size;
 }
 
+/* VAD is implemented locally(without the d25 coprocessor), the algorithm is
+   the same as the one running on the d25 coprocessor:
+   1. the frame is weighted by a hamming window;
+   2. rms: the average of squares must be greater than the max of the fixed
+      threshold and (noise floor * VAD_SNR_RATIO);
+   3. zcr: the zero crossing count must be in [zcr_threshold_min, zcr_threshold_max].
+   the frame is windowed on the fly, so that the caller's buffer is not modified. */
+#define VAD_FRAME_MAX_SIZE      320     /* 20ms@16kHz */
+#define VAD_SNR_RATIO           4       /* speech energy must be at least 4 times the noise floor(~+6dB) */
+#define VAD_NOISE_FLOOR_SHIFT   4       /* 1/16 slow tracking of the background noise */
+#define VAD_PI                  3.14159265358979323846f
+
+static int16_t vad_hamming_window[VAD_FRAME_MAX_SIZE] = {0};
+/* Frame length the window was built for, do_vad rejects a different one
+ * instead of applying mismatched coefficients. */
+static uint16_t vad_window_size = 0;
+static uint32_t vad_noise_floor_sq = 0;
+static bool vad_noise_floor_init = false;
+
 bool port_audio_prepare_vad(uint16_t frame_size) {
-    return ipc_driver_d25_prepareVad(frame_size);
+    if(frame_size < 2 || frame_size > VAD_FRAME_MAX_SIZE) {
+        return false;
+    }
+
+    for(uint16_t i = 0; i < frame_size; i++) {
+        float temp = 0.54f - 0.46f * cosf(2.0f * VAD_PI * i / (frame_size - 1));
+        vad_hamming_window[i] = (int16_t)(temp * 32767.0f);
+    }
+
+    vad_window_size = frame_size;
+    vad_noise_floor_sq = 0;
+    vad_noise_floor_init = false;
+
+    return true;
 }
 
 bool port_audio_do_vad(uint8_t *data, uint32_t len, bool rms_enable, bool zcr_enable, uint16_t rms_threshold, uint16_t zcr_threshold_min, uint16_t zcr_threshold_max) {
-    return ipc_driver_d25_doVad(data, len, rms_enable, zcr_enable, rms_threshold, zcr_threshold_min, zcr_threshold_max);
+    if(!data || (len < sizeof(int16_t)) || (len & 0x01)) {
+        return false;
+    }
+
+    uint32_t sample_count = len / sizeof(int16_t);
+    if((vad_window_size == 0) || (sample_count != vad_window_size)) {
+        return false;
+    }
+
+    const int16_t *frame = (const int16_t *)data;
+    uint64_t sum_sq = 0;
+    uint32_t zcr_count = 0;
+    int16_t prev_sample = 0;
+
+    for(uint32_t i = 0; i < sample_count; i++) {
+        int16_t sample = (int16_t)(((int32_t)frame[i] * vad_hamming_window[i]) >> 15);
+        if(rms_enable) {
+            sum_sq += (int32_t)sample * sample;
+        }
+        if(zcr_enable) {
+            if((i > 0) && (((prev_sample >= 0) && (sample < 0)) || ((prev_sample < 0) && (sample >= 0)))) {
+                zcr_count++;
+            }
+            prev_sample = sample;
+        }
+    }
+
+    bool is_speech = true;
+    uint32_t avg_sq = 0;
+
+    if(rms_enable) {
+        avg_sq = (uint32_t)(sum_sq / sample_count);
+
+        uint32_t threshold_sq = (uint32_t)rms_threshold * rms_threshold;
+        /* adaptive threshold: the fixed threshold dominates in quiet environments,
+           while the threshold rises with the noise floor in noisy ones */
+        uint64_t dyn_sq = (uint64_t)vad_noise_floor_sq * VAD_SNR_RATIO;
+        uint32_t dyn_threshold_sq = (dyn_sq > UINT32_MAX) ? UINT32_MAX : (uint32_t)dyn_sq;
+        if(dyn_threshold_sq < threshold_sq) {
+            dyn_threshold_sq = threshold_sq;
+        }
+        if(avg_sq <= dyn_threshold_sq) {
+            is_speech = false;
+        }
+    }
+
+    if(zcr_enable && ((zcr_count < zcr_threshold_min) || (zcr_count > zcr_threshold_max))) {
+        is_speech = false;
+    }
+
+    if(!is_speech && rms_enable) {
+        /* non-speech frame: slowly update the noise floor to track the environment */
+        if(!vad_noise_floor_init) {
+            vad_noise_floor_sq = avg_sq;
+            vad_noise_floor_init = true;
+        } else {
+            vad_noise_floor_sq = vad_noise_floor_sq - (vad_noise_floor_sq >> VAD_NOISE_FLOOR_SHIFT) + (avg_sq >> VAD_NOISE_FLOOR_SHIFT);
+        }
+    }
+
+    return is_speech;
 }
 
 #endif

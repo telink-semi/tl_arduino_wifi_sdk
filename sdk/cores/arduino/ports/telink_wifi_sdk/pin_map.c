@@ -32,10 +32,11 @@
 
 #define PWM_PIN_MAP_SIZE (sizeof(pwm_pin_map) / sizeof(pwm_pin_map[0]))
 static pwm_pin_map_t pwm_pin_map[] = {
-  {GPIO2, TLSR_TIMER_IDX_0, TLSR_TIMER_CH_0, PWM_STATE_OFF, 0},
-  {GPIO3, TLSR_TIMER_IDX_0, TLSR_TIMER_CH_1, PWM_STATE_OFF, 0},
-  {GPIO4, TLSR_TIMER_IDX_0, TLSR_TIMER_CH_2, PWM_STATE_OFF, 0},
-  {GPIO5, TLSR_TIMER_IDX_0, TLSR_TIMER_CH_3, PWM_STATE_OFF, 0},
+  /* The board pin_map only routes timer0 "pwm2"/"pwm3" to GPIO2/GPIO3, so the
+   * channel number equals the pin number. GPIO4/5 are not muxed as PWM, an
+   * analogWrite() on them falls back to the software PWM path. */
+  {GPIO2, TLSR_TIMER_IDX_0, TLSR_TIMER_CH_2, PWM_STATE_OFF, 0},
+  {GPIO3, TLSR_TIMER_IDX_0, TLSR_TIMER_CH_3, PWM_STATE_OFF, 0},
 };
 
 #define ADC_PIN_MAP_SIZE (sizeof(adc_pin_map) / sizeof(adc_pin_map[0]))

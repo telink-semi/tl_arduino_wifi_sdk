@@ -32,6 +32,7 @@
 enum {
   CHECK_NONE_TAG,
   CHECK_TAG_HEADER,
+  CHECK_INVALID_HEADER,
   CHECK_TAG,
 };
 
@@ -75,8 +76,8 @@ uint8_t *StreamController::checkTag(uint8_t *ptr, size_t len, uint8_t &result, u
     if(result == CHECK_TAG) {
         ret = cur;
     }else {
-        result = CHECK_NONE_TAG;
-        ret = ptr;
+        result = CHECK_INVALID_HEADER;
+        ret = cur + 1;
     } 
 
     return ret;
@@ -196,6 +197,7 @@ void StreamController::handleLoop(void) {
             cache.pop(rw_len);
             break;
         case CHECK_TAG_HEADER:
+        case CHECK_INVALID_HEADER:
             rw_len = ptr - buffer;
             if(tagCtx->cur < tagCtx->len) {
                 item = &tagCtx->list[tagCtx->cur];

@@ -55,7 +55,6 @@
 
 //InoAssistant
 #define DEMO_INOASSISTANT                  0x80
-#define DEMO_INOASSISTANT_OPUS             0x81
 
 //VoiceWakeup
 #define DEMO_VOICE_COLLECTION              0x90
@@ -69,7 +68,7 @@
 
 #define DEMO_TEST                          0xff
 
-#define DEMO_SELECT                        DEMO_INOASSISTANT_OPUS//DEMO_VOICE_WAKEUP//DEMO_OPUS // DEMO_AUDIO_PLAY // DEMO_VOICE_WAKEUP
+#define DEMO_SELECT                        DEMO_INOASSISTANT//DEMO_VOICE_WAKEUP//DEMO_OPUS // DEMO_AUDIO_PLAY // DEMO_VOICE_WAKEUP
 
 #include "Arduino.h"
 
@@ -122,8 +121,6 @@
 //InoAssistant
 #elif (DEMO_SELECT == DEMO_INOASSISTANT)
 #include "../../libraries/InoAssistant/examples/ino_assistant/ino_assistant.ino"
-#elif (DEMO_SELECT == DEMO_INOASSISTANT_OPUS)
-#include "../../libraries/InoAssistant/examples/ino_assistant_opus/ino_assistant_opus.ino"
 
 //VoiceWakeup
 #elif (DEMO_SELECT == DEMO_VOICE_COLLECTION)

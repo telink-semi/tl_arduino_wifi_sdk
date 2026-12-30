@@ -466,6 +466,7 @@ uint32_t port_system_d25_get_stack_free_size_low_level(void);
 void port_system_d25_log_level(uint8_t level);
 void port_system_d25_init(void);
 void port_system_d25_reset(void);
+bool port_system_d25_is_started(void);
 uint32_t port_millis(void);
 uint32_t port_micros(void);
 void port_delay_us(unsigned int us);

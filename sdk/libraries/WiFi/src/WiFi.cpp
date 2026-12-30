@@ -42,45 +42,48 @@ extern "C" {
  * @param p Print interface
  */
 void WiFiClass::printDiag(Print &p) {
-  // const char *modes[] = {"NULL", "STA", "AP", "STA+AP", "NAN"};
+  const char *ssid = port_wifi_sta_get_ssid();
+  const char *psk = port_wifi_sta_get_psk();
+  const uint8_t *bssid = port_wifi_sta_get_bssid();
+  unsigned pskLen = psk ? (unsigned)strlen(psk) : 0;
+  uint8_t channel = 0;
+  wl_status_t conn = WiFiSTAClass::status();
 
-  // wifi_mode_t mode = WIFI_MODE_NULL;
-  // esp_wifi_get_mode(&mode);
+  /* The station is always available, the AP interface is only started on
+   * demand by the configuration page. */
+  p.print("Mode: STA");
+  if(port_wifi_ap_is_start()) {
+    p.print("+AP");
+  }
+  p.println();
 
-  // uint8_t primaryChan = 0;
-  // wifi_second_chan_t secondChan = WIFI_SECOND_CHAN_NONE;
-  // esp_wifi_get_channel(&primaryChan, &secondChan);
+  p.printf("Status: %d\n", (int)conn);
 
-  // p.print("Mode: ");
-  // p.println(modes[mode]);
+  p.printf("SSID (%u): %s\n", (unsigned)(ssid ? strlen(ssid) : 0), ssid ? ssid : "");
 
-  // p.print("Channel: ");
-  // p.println(primaryChan);
-  // /*
-  //       p.print("AP id: ");
-  //       p.println(wifi_station_get_current_ap_id());
+  /* The passphrase itself is not printed, a serial log is easy to share. */
+  p.printf("Passphrase (%u): ", pskLen);
+  for(unsigned i = 0; i < pskLen; i++) {
+    p.print('*');
+  }
+  p.println();
 
-  //       p.print("Status: ");
-  //       p.println(wifi_station_get_connect_status());
-  //   */
+  if(bssid != NULL) {
+    p.printf("BSSID: %02x:%02x:%02x:%02x:%02x:%02x\n",
+             (unsigned)bssid[0], (unsigned)bssid[1], (unsigned)bssid[2],
+             (unsigned)bssid[3], (unsigned)bssid[4], (unsigned)bssid[5]);
+  } else {
+    p.println("BSSID: not set");
+  }
 
-  // wifi_config_t conf = {0};
-  // esp_wifi_get_config((wifi_interface_t)WIFI_IF_STA, &conf);
-
-  // const char *ssid = reinterpret_cast<const char *>(conf.sta.ssid);
-  p.print("SSID (");
-  // p.print(strlen(ssid));
-  p.print("): ");
-  // p.println(ssid);
-
-  // const char *passphrase = reinterpret_cast<const char *>(conf.sta.password);
-  p.print("Passphrase (");
-  // p.print(strlen(passphrase));
-  p.print("): ");
-  // p.println(passphrase);
-
-  p.print("BSSID set: ");
-  // p.println(conf.sta.bssid_set);
+  if(conn == WL_CONNECTED) {
+    /* The channel is only valid once the station is associated. */
+    if(port_wifi_get_sta_channel(&channel) && channel != 0) {
+      p.printf("Channel: %u\n", (unsigned)channel);
+    }
+    p.printf("RSSI: %d dBm\n", (int)WiFiSTAClass::RSSI());
+    p.printf("IP: %s\n", localIP().toString().c_str());
+  }
 }
 
 void WiFiClass::enableProv(bool status) {

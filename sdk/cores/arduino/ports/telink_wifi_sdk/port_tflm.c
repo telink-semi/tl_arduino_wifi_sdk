@@ -26,21 +26,44 @@
 #if PORT_CONFIG_USE_D25
 
 #include "port_interface.h"
-#include "core.h"
+#include "tlsr_d25.h"
+
+D25_BUFFER(_tflm_buffer, TFLM_BUFFER_SIZE_MIN);
+
+static bool tflm_init_done = false;
+
+static void tflm_init(void) {
+    if(tflm_init_done || !port_system_d25_is_started()) {
+        return;
+    }
+
+    tflm_init_done = true;
+    tlsr_d25_tflm_init(_tflm_buffer, sizeof(_tflm_buffer));
+}
+
 bool port_tflm_reset(const char ** catergroy_labels, int category_labels_count, const unsigned char * model_data) {
-    return tflm_reset(catergroy_labels, category_labels_count, model_data);
+    tflm_init();
+
+    return tlsr_d25_tflm_reset(catergroy_labels, category_labels_count, model_data) == WITS_OK;
 }
 
 bool port_tflm_init_feature(void) {
-    return tflm_init_feature();
+    return tlsr_d25_tflm_init_feature() == WITS_OK;
 }
 
 bool port_tflm_cal_feature(uint8_t * data, uint32_t len) {
-    return tflm_cal_feature(data, len);
+    return tlsr_d25_tflm_cal_feature(data, len) == WITS_OK;
 }
+
 bool port_tflm_detect(int expected_label_index) {
-    return tflm_detect(expected_label_index);
+    bool is_match = false;
+
+    if(tlsr_d25_tflm_detect(expected_label_index, &is_match) != WITS_OK) {
+        return false;
+    }
+
+    return is_match;
 }
- 
+
 #endif
 #endif

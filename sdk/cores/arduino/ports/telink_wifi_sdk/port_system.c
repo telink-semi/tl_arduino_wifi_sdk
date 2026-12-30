@@ -25,9 +25,9 @@
 #if BASED_ON_TELINK_WIFI_SDK
 
 #include "port_interface.h"
-#include "core.h"
 #include "sdk_common.h"
 #include "wits_system.h"
+#include "tlsr_d25.h"
 
 void port_system_restart(void) {
     taskENTER_CRITICAL();
@@ -53,24 +53,50 @@ void port_system_register_handler(void (*handler)(void *), void * para) {
 #if PORT_CONFIG_USE_D25
 
 static bool d25_init_flag = false;
+
+static int d25_log_write(uint8_t *data, size_t len) {
+    utilPrint("%.*s", (int)len, (const char *)data);
+    return len;
+}
+
 void port_system_d25_init(void) {
     if(!d25_init_flag) {
-        create_d25_log_dump_task();
-        reset_d25_Core();
+        tlsr_d25_init_param_t param = {
+            .write_func = d25_log_write,
+        };
+        if(tlsr_d25_init(&param) != WITS_OK) {
+            log_e("d25 init failed");
+            return;
+        }
         d25_init_flag = true;
     }
 }
 
 void port_system_d25_reset(void) {
-    reset_d25_Core();
+    if(!d25_init_flag) {
+        port_system_d25_init();
+        return;
+    }
+
+    if(tlsr_d25_reset() != WITS_OK) {
+        log_e("d25 reset failed");
+    }
+}
+
+bool port_system_d25_is_started(void) {
+    return d25_init_flag;
 }
 
 uint32_t port_system_d25_get_stack_free_size_low_level(void) {
-    return d25_get_stack_free_size_low_level();
+    uint32_t level = 0;
+    if(tlsr_d25_get_stack_low_level(&level) != WITS_OK) {
+        return 0;
+    }
+    return level;
 }
 
 void port_system_d25_log_level(uint8_t level) {
-    ipc_driver_d25_log_level(level);
+    tlsr_d25_set_log_level((tlsr_d25_log_level_t)level);
 }
 
 #endif

@@ -18,8 +18,10 @@ MEMORY
     SHMWDATA (rw) : ORIGIN = 0x4001F680, LENGTH = 1K
     SHMRRAM (rw) : ORIGIN = 0x4001FA80, LENGTH = 2K - 640
     FLASH (rw) : ORIGIN = 0x80080000, LENGTH = 0x180000
-    EXTRAM1(rw) : ORIGIN = 0xA0000000, LENGTH = 4K
-    EXTRAM2(rw) : ORIGIN = 0xA0200000, LENGTH = 112K
+    /* the first 4K of EXTRAM1 is the d25 ILM, keep it free */
+    EXTRAM1(rw) : ORIGIN = 0xA0000000 + 4K, LENGTH = 32K - 4K
+    /* the first 32K of EXTRAM2 is the d25 DLM(24K) + stack(8K), keep it free */
+    EXTRAM2(rw) : ORIGIN = 0xA0200000 + 32K, LENGTH = 192K - 32K
 }
 _STACK_SIZE = 2K;
 ENTRY(_start)
@@ -133,6 +135,10 @@ SECTIONS
         *(.dma_buffer)
         . = ALIGN(32);
         *(.dma_desc)
+    } > EXTRAM2
+    .d25_buffer (NOLOAD) : ALIGN(16)
+    {
+        *(.d25_buffer)
     } > EXTRAM2
     .heap_ext2 (NOLOAD) : ALIGN(16)
     {

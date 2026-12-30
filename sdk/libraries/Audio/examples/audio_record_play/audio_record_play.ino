@@ -6,7 +6,7 @@
 uint32_t debugTime;
 uint32_t recordSize = 0;
 uint32_t playSize = 0;
-uint8_t buffer[40960*2] = {0};
+uint8_t buffer[40960] = {0};
 uint8_t recordBusyFlag = 0;
 
 void keyDownProcess() {

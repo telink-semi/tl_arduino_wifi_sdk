@@ -6,14 +6,6 @@
 ./sdk/cores/arduino/ports/telink_wifi_sdk/board.c			TELINK_APACHE 
 ./sdk/cores/arduino/ports/telink_wifi_sdk/core.c			TELINK_APACHE 
 ./sdk/cores/arduino/ports/telink_wifi_sdk/core.h			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc.c			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc.h			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc_based_driver.c			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc_based_driver.h			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc_based_opus.c			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc_based_opus.h			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc_based_tflm.c			TELINK_APACHE 
-./sdk/cores/arduino/ports/telink_wifi_sdk/ipc_based_tflm.h			TELINK_APACHE 
 ./sdk/cores/arduino/ports/telink_wifi_sdk/pin_map.c			TELINK_APACHE 
 ./sdk/cores/arduino/ports/telink_wifi_sdk/port_analog.c			TELINK_APACHE 
 ./sdk/cores/arduino/ports/telink_wifi_sdk/port_audio.c			TELINK_APACHE 

@@ -111,17 +111,15 @@ static struct pinctrl_pin_map pin_map[] = {
     /* PWM */
     pinmap(2, "timer.0", "pwm2",  0),
     pinmap(3, "timer.0", "pwm3",  0),
-    pinmap(4, "timer.0", "pwm4",  0),
-    pinmap(5, "timer.0", "pwm5",  0),
 
 	/* I2C */
-    pinmap(23, "atci2c.0", "scl", 0),
+    pinmap(15, "atci2c.0", "scl", 0),
 	pinmap(24, "atci2c.0", "sda", 0),
 	pinmap( 6, "atci2c.1", "scl", 0),
 	pinmap( 7, "atci2c.1", "sda", 0),
 
     /* Ctrl (Audio Amplifier) */
-	pinmap(15, "es8311", "ctrl",  0),
+	pinmap(23, "es8311", "ctrl",  0),
 
     /* I2S */
 	pinmap(16, "python-i2s", "din",  0),

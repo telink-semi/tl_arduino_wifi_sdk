@@ -991,6 +991,10 @@ __weak__ void port_system_d25_init(void) {
 __weak__ void port_system_d25_reset(void) {
 
 }
+
+__weak__ bool port_system_d25_is_started(void) {
+    return false;
+}
 __weak__ uint32_t port_system_d25_get_stack_free_size_low_level(void) {
     return 0;
 }

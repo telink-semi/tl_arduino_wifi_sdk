@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice to Text & Text to Voice</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        .section { margin-bottom: 30px; padding: 20px; border: 1px solid #ddd; }
+        button { padding: 10px 20px; margin: 5px; }
+        textarea { width: 100%; height: 100px; margin: 10px 0; }
+        audio { width: 100%; margin: 10px 0; }
+        #mqttStatus { padding: 10px; margin-top: 20px; border-radius: 5px; }
+        .connected { background-color: #d4edda; color: #155724; }
+        .disconnected { background-color: #f8d7da; color: #721c24; }
+    </style>
+    <!-- Integrate Paho MQTT client library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.2/mqttws31.min.js"></script>
+</head>
+<body>
+    <h1>Voice Service Demo</h1>
+    <div class="section">
+        <h2>Connect to MQTT Broker</h2>
+        <input type="text" id="ipAddress" name="ipAddress" placeholder="Enter the IP address of the MQTT broker" style="height: 30px; width:15%">
+        <button onclick="connectMQTT()" id="btnConnectMQTT">Connect</button>
+        <!-- MQTT status display -->
+        <div id="mqttStatus" class="disconnected">MQTT client not connected</div>
+    </div>
+    <!-- Text to Speech -->
+    <div class="section">
+        <h2>Text to Speech</h2>
+        <textarea id="textInput" placeholder="Enter the text you want to convert to speech..."></textarea>
+        <br>
+        <button onclick="textToSpeech()" id="btnConvert" disabled="true">Convert to Speech</button>
+        <audio id="audioPlayer" controls style="display:none;"></audio>
+    </div>
+
+    <script>
+        // MQTT client configuration
+        const MQTT_PORT = 4567;
+        const MQTT_PATH = "/mqtt";
+        const MQTT_TOPIC_DATA = "root/audio/data";
+        const MQTT_TOPIC_PLAY = "root/audio/play";
+        const PAYLOAD_SIZE = 1024 + 512 + 256;
+        const ipAddress = document.getElementById('ipAddress');
+        const btnConnectMQTT = document.getElementById('btnConnectMQTT');
+        const btnConvert = document.getElementById('btnConvert');
+        
+        // MQTT client instance
+        let mqttClient;
+        
+        // Audio context
+        let audioContext;
+        
+        // Initialize MQTT client
+        function initMQTT(ip) {
+            const clientId = "mqtt_client_" + Math.random().toString(16).substr(2, 8);
+            
+            // Create MQTT client instance
+            mqttClient = new Paho.MQTT.Client(ip, MQTT_PORT, MQTT_PATH, clientId);
+            
+            // Set callback functions
+            mqttClient.onConnectionLost = onConnectionLost;
+            mqttClient.onMessageArrived = onMessageArrived;
+            
+            // Connection options
+            const options = {
+                useSSL: false,
+                onSuccess: onConnect,
+                onFailure: onConnectFailure
+            };
+            
+            // Connect to MQTT broker
+            mqttClient.connect(options);
+        }
+        
+        // MQTT connection successful callback
+        function onConnect() {
+            console.log("MQTT connection successful");
+            document.getElementById("mqttStatus").textContent = "MQTT client connected";
+            document.getElementById("mqttStatus").className = "connected";
+        }
+        
+        // MQTT connection failed callback
+        function onConnectFailure(error) {
+            console.error("MQTT connection failure:", error);
+            document.getElementById("mqttStatus").textContent = "Failed to connect MQTT client";
+            document.getElementById("mqttStatus").className = "disconnected";
+        }
+        
+        // MQTT connection lost callback
+        function onConnectionLost(responseObject) {
+            if (responseObject.errorCode !== 0) {
+                console.error("MQTT connection lost:", responseObject.errorMessage);
+                document.getElementById("mqttStatus").textContent = "MQTT client connection lost";
+                document.getElementById("mqttStatus").className = "disconnected";
+            }
+        }
+        
+        // MQTT message arrived callback
+        function onMessageArrived(message) {
+            console.log("Received MQTT message:", message.payloadString);
+        }
+        
+        // Convert audio data to PCM format and send via MQTT
+        async function processAndSendAudio(audioUrl) {
+            if (!mqttClient || !mqttClient.isConnected()) {
+                console.error("MQTT client not connected");
+                return;
+            }
+            
+            try {
+                // Create audio context
+                if (!audioContext) {
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                        sampleRate: 16000
+                    });
+                }
+                
+                // Load audio file
+                const response = await fetch(audioUrl);
+                const arrayBuffer = await response.arrayBuffer();
+                
+                // Decode audio data
+                const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+                
+                // Convert to 16000Hz, 2 channels, 16bit PCM format
+                const processedBuffer = await resampleAndConvert(audioBuffer, 16000, 2, 16);
+                
+                // Publish play command
+                sendPlayCommand(processedBuffer.length * 2);
+
+                // Send PCM data in chunks
+                sendPCMDataInChunks(processedBuffer);
+                
+            } catch (error) {
+                console.error("Audio processing failed:", error);
+            }
+        }
+        
+        // Resample and convert audio format
+        async function resampleAndConvert(audioBuffer, targetSampleRate, targetChannels, bitDepth) {
+            // Create offline audio context
+            const offlineContext = new OfflineAudioContext(
+                targetChannels,
+                Math.ceil(audioBuffer.length * targetSampleRate / audioBuffer.sampleRate),
+                targetSampleRate
+            );
+            
+            // Create source node
+            const source = offlineContext.createBufferSource();
+            source.buffer = audioBuffer;
+            
+            // Create channel merger (if needed)
+            if (audioBuffer.numberOfChannels > targetChannels) {
+                const merger = offlineContext.createChannelMerger(targetChannels);
+                source.connect(merger);
+                merger.connect(offlineContext.destination);
+            } else {
+                source.connect(offlineContext.destination);
+            }
+            
+            // Start processing
+            source.start();
+            
+            // Render audio
+            const renderedBuffer = await offlineContext.startRendering();
+            
+            // Convert to 16bit PCM
+            const pcmData = convertToPCM16(renderedBuffer);
+            
+            return pcmData;
+        }
+        
+        // Convert to 16bit PCM format
+        function convertToPCM16(audioBuffer) {
+            const numChannels = audioBuffer.numberOfChannels;
+            const length = audioBuffer.length;
+            const data = new Int16Array(length * numChannels);
+            
+            // For each channel
+            for (let channel = 0; channel < numChannels; channel++) {
+                const channelData = audioBuffer.getChannelData(channel);
+                
+                // Convert to 16bit integer
+                for (let i = 0; i < length; i++) {
+                    const sample = Math.max(-1, Math.min(1, channelData[i]));
+                    data[i * numChannels + channel] = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
+                }
+            }
+            
+            return data;
+        }
+
+        // Convert 16bit PCM data to byte data
+        function convertToByteArray(pcmData) {
+            const byteArray = new Uint8Array(pcmData.length * 2);
+            for (let i = 0; i < pcmData.length; i++) {
+                byteArray[i * 2] = pcmData[i] & 0xFF;
+                byteArray[i * 2 + 1] = (pcmData[i] >> 8) & 0xFF;
+            }
+            return byteArray;
+        }
+
+        // Send audio data in chunks
+        function sendPCMDataInChunks(pcmData) {
+            const chunkSize = PAYLOAD_SIZE; // Each block size, considering 16bit PCM each sample occupies 2 bytes
+            const byteArray = convertToByteArray(pcmData);
+            for (let i = 0; i < byteArray.length; i += chunkSize) {
+                const end = Math.min(i + chunkSize, byteArray.length);
+                const chunk = byteArray.slice(i, end);
+                const message = new Paho.MQTT.Message(chunk);
+                message.destinationName = MQTT_TOPIC_DATA;
+                mqttClient.send(message);
+            }
+            console.log(`PCM data sent complete, a total of ${Math.ceil(byteArray.length / chunkSize)} blocks sent`);
+        }
+
+        function sendPlayCommand(totalLength) {
+            const message = new Paho.MQTT.Message(String(totalLength));
+            message.destinationName = MQTT_TOPIC_PLAY;
+            mqttClient.send(message);
+        }
+        
+        
+        // Text to Speech
+        async function textToSpeech() {
+            const textInput = document.getElementById('textInput');
+            const audioPlayer = document.getElementById('audioPlayer');
+            
+            if (!textInput.value.trim()) {
+                alert('Please enter some text');
+                return;
+            }
+            
+            try {
+                let ip = ipAddress.value.trim();
+                const response = await fetch(`http://${ip}:3000/api/text-to-speech`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        text: textInput.value,
+                        language: 'English'
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    const uniqueUrl = `${result.audioUrl}?nocache=${Date.now()}`;
+                    audioPlayer.src = uniqueUrl;
+                    audioPlayer.style.display = 'block';
+                    audioPlayer.load();
+                    audioPlayer.play();
+                    
+                    // Process and send audio data via MQTT
+                    processAndSendAudio(uniqueUrl);
+                    
+                } else {
+                    alert('Conversion failed: ' + result.error);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Conversion failed');
+            }
+        }
+        
+        function isValidIpAddress(ip) {
+            const ipParts = ip.split('.');
+
+            if (ipParts.length !== 4) {
+                return false;
+            }
+
+            for (let part of ipParts) {
+                const num = parseInt(part);
+                if (isNaN(num) || num < 0 || num > 255) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        function connectMQTT() {
+
+            if(btnConnectMQTT.textContent == "Connect") {
+                let ip = ipAddress.value.trim();
+                if(!isValidIpAddress(ip)) {
+                    document.getElementById("mqttStatus").textContent = "Invalid IP address";
+                    document.getElementById("mqttStatus").className = "disconnected";
+                    return;
+                }
+
+                initMQTT(ip);
+                btnConnectMQTT.textContent = "Disconnect";
+                btnConvert.disabled = false;
+                ipAddress.disabled = true;
+
+            } else {
+                mqttClient.disconnect();
+                mqttClient = null;
+                document.getElementById("mqttStatus").textContent = "MQTT client disconnected";
+                document.getElementById("mqttStatus").className = "disconnected";
+                btnConnectMQTT.textContent = "Connect";
+                btnConvert.disabled = true;
+                ipAddress.disabled = false;
+            }
+
+
+        }
+    </script>
+</body>
+</html>

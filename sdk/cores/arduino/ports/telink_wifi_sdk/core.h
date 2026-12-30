@@ -23,12 +23,11 @@
  *******************************************************************************************************/
 #pragma once
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C"{
 #endif
-
-#include "ipc.h"
-#include "ipc_based_driver.h"
 
 typedef struct{
   uint8_t pin;
@@ -51,12 +50,9 @@ typedef struct{
 
 extern void flash_hw_lock(void);
 extern void flash_hw_unlock(void);
-extern uint32_t d25_get_stack_free_size_low_level(void);
 extern pwm_pin_map_t* get_pwm_pin_map(uint8_t pin);
 extern adc_pin_map_t* get_adc_pin_map(uint8_t pin);
 extern void initVariant(void);
-extern void reset_d25_Core(void);
-extern void create_d25_log_dump_task(void);
 
 #ifdef __cplusplus
 } // extern "C"
